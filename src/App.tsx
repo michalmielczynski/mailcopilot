@@ -1095,8 +1095,17 @@ export default function App() {
     const onSystem = (dark: unknown) => {
       if (themeSettingRef.current === 'system') setTheme(dark === true ? 'dark' : 'light')
     }
+    const onOmarchy = (palette: unknown) => {
+      if (themeSettingRef.current === 'omarchy' && palette && typeof palette === 'object') {
+        setTheme((palette as { mode?: unknown }).mode === 'light' ? 'light' : 'dark')
+      }
+    }
     window.api?.on('theme:systemChanged', onSystem)
-    return () => { window.api?.off('theme:systemChanged', onSystem) }
+    window.api?.on('theme:omarchyPalette', onOmarchy)
+    return () => {
+      window.api?.off('theme:systemChanged', onSystem)
+      window.api?.off('theme:omarchyPalette', onOmarchy)
+    }
   }, [])
 
   // Handle Ctrl+P shortcut forwarded from main process — trigger iframe print.

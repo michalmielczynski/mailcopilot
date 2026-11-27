@@ -599,7 +599,8 @@
       "label": "Тема",
       "light": "Светлая",
       "dark": "Тёмная",
-      "system": "Как в системе"
+      "system": "Как в системе",
+      "omarchy": "Тема Omarchy"
     },
     "language": {
       "label": "Язык",

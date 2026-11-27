@@ -266,6 +266,7 @@ if (launchMailto) handleMailtoUrl(launchMailto)
 import { autoUpdater } from 'electron-updater'
 import path from 'node:path'
 import fs from 'node:fs'
+import os from 'node:os'
 import dns from 'node:dns'
 import { randomUUID, X509Certificate } from 'node:crypto'
 import { isTransientNetworkError, isLinuxInstallerError, isPreGreetingFailure, isImapOutcomeUndetermined } from '@mailcopilot/core'
@@ -2096,7 +2097,14 @@ const DARK_BG = '#0b1020'
 const LIGHT_BG = '#ffffff'
 
 function themeBg(): string {
-  return resolvedThemeIsDark(getSettings().theme) ? DARK_BG : LIGHT_BG
+  const theme = getSettings().theme
+  if (theme === 'omarchy') {
+    // The window background must be the theme's own background, or the first
+    // frame shows a foreign colour behind the freshly painted CSS.
+    const bg = omarchyPalette()?.colors.background ?? omarchyPalette()?.colors.dark_background
+    if (bg) return bg
+  }
+  return resolvedThemeIsDark(theme) ? DARK_BG : LIGHT_BG
 }
 
 function themeArgs(): string[] {
@@ -2111,8 +2119,89 @@ function themeArgs(): string[] {
  * can never disagree on which side of the line 'system' is on.
  */
 function resolvedThemeIsDark(theme: unknown): boolean {
+  if (theme === 'omarchy') return omarchyPalette()?.mode === 'dark'
   if (theme === 'system') return nativeTheme.shouldUseDarkColors
   return theme === 'dark'
+}
+
+/**
+ * Omarchy's palette lives in `colors.toml` under the current theme directory
+ * (`~/.local/state/omarchy/current/theme/`, plus `theme.name`/
+ * `theme.generation` bumped by `omarchy theme set`). The file is flat
+ * `key = "#rrggbb"` lines; the renderer owns the mapping to CSS tokens
+ * (`src/utils/theme.ts`), main only reads it, caches it by mtime and pushes
+ * changes — and answers the dark/light side of it for `themeBg()`/`themeArgs()`
+ * so windows open painted, not repainted.
+ *
+ * `OMARCHY_COLORS` overrides the path (e2e fixtures); no file means the
+ * feature is absent and a 'omarchy' setting degrades to the OS palette.
+ */
+type OmarchyPalette = { mode: 'dark' | 'light'; colors: Record<string, string> }
+
+/**
+ * `omarchy theme set` replaces the current/theme directory wholesale, which
+ * invalidates any fs.watch bound to it — the FIRST switch fires and every
+ * later one is heard by nobody. Re-arming the watch on every event is the
+ * only subscription that survives a theme switch (learned the hard way:
+ * jade → one-dark-pro arrived, one-dark-pro → jade was silently lost).
+ */
+let omarchyWatcher: fs.FSWatcher | null = null
+let omarchyDebounce: NodeJS.Timeout | null = null
+
+function armOmarchyThemeWatch(): void {
+  const dir = path.dirname(omarchyColorsPath())
+  try {
+    omarchyWatcher?.close()
+  } catch { /* already gone */ }
+  try {
+    omarchyWatcher = fs.watch(dir, (_event, name) => {
+      if (name && !name.startsWith('colors.toml')) return
+      if (omarchyDebounce) clearTimeout(omarchyDebounce)
+      omarchyDebounce = setTimeout(() => {
+        omarchyDebounce = null
+        const palette = omarchyPalette()
+        for (const w of BrowserWindow.getAllWindows()) {
+          if (!w.isDestroyed()) w.webContents.send('theme:omarchyPalette', palette)
+        }
+        armOmarchyThemeWatch()
+      }, 250)
+    })
+  } catch { /* no Omarchy on this machine — 'omarchy' degrades to 'system' */ }
+}
+
+let omarchyCache: { mtimeMs: number; palette: OmarchyPalette | null } | null = null
+
+function omarchyColorsPath(): string {
+  return process.env.OMARCHY_COLORS ?? path.join(os.homedir(), '.local/state/omarchy/current/theme/colors.toml')
+}
+
+function parseOmarchyColors(text: string): OmarchyPalette | null {
+  const colors: Record<string, string> = {}
+  let mode: 'dark' | 'light' = 'dark'
+  for (const line of text.split('\n')) {
+    const m = /^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$/.exec(line)
+    if (!m) continue
+    const [, key, raw] = m
+    // Values that matter are quoted; anything after the closing quote is a
+    // comment. (A `[^"#]`-style class cannot work: every colour starts with '#'.)
+    const value = (/"([^"]*)"/.exec(raw)?.[1] ?? raw).trim()
+    if (key === 'mode') { if (value === 'light') mode = 'light'; continue }
+    if (/^#[0-9a-fA-F]{3,8}$/.test(value) || /^rgba?\(/.test(value)) colors[key] = value
+  }
+  return Object.keys(colors).length > 0 ? { mode, colors } : null
+}
+
+function omarchyPalette(): OmarchyPalette | null {
+  try {
+    const file = omarchyColorsPath()
+    const mtimeMs = fs.statSync(file).mtimeMs
+    if (omarchyCache && omarchyCache.mtimeMs === mtimeMs) return omarchyCache.palette
+    const palette = parseOmarchyColors(fs.readFileSync(file, 'utf-8'))
+    omarchyCache = { mtimeMs, palette }
+    return palette
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -9890,6 +9979,9 @@ handleIpc('win:isMaximized', (e) => {
 // 'system' setting live (Settings live-preview, Root on mount).
 handleIpc('theme:isDark', () => nativeTheme.shouldUseDarkColors)
 
+// The full Omarchy palette for renderers running a 'omarchy' theme setting.
+handleIpc('theme:omarchyPalette', () => omarchyPalette())
+
 // And the push half: GTK/gsettings flip (what `omarchy theme set` writes)
 // lands here. Every window gets the new resolution; a window whose saved
 // setting is an explicit 'light'/'dark' ignores it (see Root.tsx).
@@ -11888,6 +11980,11 @@ function shutdownDbWritingTimers() {
 
 app.whenReady().then(() => {
   // Process send queue almost immediately after startup.
+  // 'omarchy' theme: re-read and rebroadcast when `omarchy theme set` writes
+  // a new colors.toml (the current/theme directory is replaced wholesale, so
+  // watch the directory, not the file's inode).
+  armOmarchyThemeWatch()
+
   setTimeout(() => {
     void processSendQueue()
   }, 2_000)

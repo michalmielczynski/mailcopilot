@@ -599,7 +599,8 @@
       "label": "Design",
       "light": "Hell",
       "dark": "Dunkel",
-      "system": "System folgen"
+      "system": "System folgen",
+      "omarchy": "Omarchy-Theme folgen"
     },
     "language": {
       "label": "Sprache",

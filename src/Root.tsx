@@ -8,7 +8,16 @@ import Compose from './windows/Compose'
 import MailWindow from './windows/MailWindow'
 import TelemetryConsentDialog from './components/TelemetryConsentDialog'
 import { useTelemetryConsent, reportConsentTreeError } from './hooks/useTelemetryConsent'
-import { applyTheme, parseThemeSetting, resolveTheme, systemIsDark } from './utils/theme'
+import {
+  applyOmarchyPalette,
+  applyTheme,
+  clearOmarchyTokens,
+  parseThemeSetting,
+  resolveTheme,
+  systemIsDark,
+  type OmarchyPalette,
+  type ThemeSetting,
+} from './utils/theme'
 
 /** Inline feedback form for ErrorBoundary fallback.
  * Does not use i18n provider (React tree has crashed), strings are determined by lang. */
@@ -154,22 +163,43 @@ export default function Root() {
   useEffect(() => {
     let cancelled = false
 
-    // Live resolution of a 'system' setting: main pushes the OS palette on
-    // every GTK/gsettings flip; the snapshot covers everything before it.
+    // One place decides what <html> wears. Three live inputs feed it: the
+    // saved setting (settings:changed/focus), the OS dark side for 'system'
+    // (theme:systemChanged, pushed on every GTK/gsettings flip), and the
+    // desktop palette for 'omarchy' (theme:omarchyPalette, pushed when
+    // `omarchy theme set` rewrites colors.toml).
     let systemDark = systemIsDark()
+    let omarchyPalette: OmarchyPalette | null = null
+    let currentSetting: ThemeSetting = 'light'
+
+    const paintTheme = (): void => {
+      if (currentSetting === 'omarchy' && omarchyPalette) {
+        applyOmarchyPalette(omarchyPalette)
+        return
+      }
+      clearOmarchyTokens()
+      // A 'omarchy' setting with no palette on disk (no Omarchy here) falls
+      // back to the OS palette rather than to a preset that would lie.
+      applyTheme(resolveTheme(currentSetting === 'omarchy' ? 'system' : currentSetting, systemDark))
+    }
+
     const onSystemTheme = (dark: unknown) => {
       systemDark = dark === true
-      void window.api?.invoke('settings:get').then((s: unknown) => {
-        if (!cancelled && s && typeof s === 'object') {
-          const cur = (s as { theme?: unknown }).theme
-          if (parseThemeSetting(cur) === 'system') applyTheme(resolveTheme('system', systemDark))
-        }
-      })
+      if (!cancelled) paintTheme()
+    }
+
+    const onOmarchyPalette = (palette: unknown) => {
+      omarchyPalette = palette && typeof palette === 'object' ? (palette as OmarchyPalette) : null
+      if (!cancelled) paintTheme()
     }
 
     /** Applies theme and language from a settings object */
     const applySettings = (s: { theme?: unknown; language?: unknown }) => {
-      applyTheme(resolveTheme(parseThemeSetting(s.theme), systemDark))
+      currentSetting = parseThemeSetting(s.theme)
+      paintTheme()
+      if (currentSetting === 'omarchy' && !omarchyPalette) {
+        void window.api?.invoke('theme:omarchyPalette').then((p: unknown) => onOmarchyPalette(p))
+      }
 
       const lang: Language = (
         typeof s.language === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(s.language)
@@ -199,11 +229,13 @@ export default function Root() {
 
     window.api?.on('settings:changed', onSettingsChanged)
     window.api?.on('theme:systemChanged', onSystemTheme)
+    window.api?.on('theme:omarchyPalette', onOmarchyPalette)
     window.addEventListener('focus', fetchAndApply)
     return () => {
       cancelled = true
       window.api?.off('settings:changed', onSettingsChanged)
       window.api?.off('theme:systemChanged', onSystemTheme)
+      window.api?.off('theme:omarchyPalette', onOmarchyPalette)
       window.removeEventListener('focus', fetchAndApply)
     }
   }, [])

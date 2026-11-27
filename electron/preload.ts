@@ -114,6 +114,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   'win:maximize',
   'win:isMaximized',
   'theme:isDark',
+  'theme:omarchyPalette',
   'win:close',
   'win:getPlatform',
   'win:startResize',
@@ -360,6 +361,7 @@ const ALLOWED_LISTEN_CHANNELS = [
   'mail:backgroundArchived',
   'win:maximizeChanged',
   'theme:systemChanged',
+  'theme:omarchyPalette',
   'notifications:changed',
   'sync:folderProgress',
   // TLS trust rework Phase A2 — cert recovery UX. `cert:recoveryRequired`

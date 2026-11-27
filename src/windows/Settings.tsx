@@ -40,7 +40,15 @@ import {
   useSettingsSaveRefusal,
 } from '../hooks/useSettingsSaveRefusal'
 import { buildAccountSavePayloadPatch, buildAvatarSavePayloadPatch } from '../utils/accountSavePayload'
-import { applyTheme, parseThemeSetting, resolveTheme, type ThemeSetting } from '../utils/theme'
+import {
+  applyOmarchyPalette,
+  applyTheme,
+  clearOmarchyTokens,
+  parseThemeSetting,
+  resolveTheme,
+  type OmarchyPalette,
+  type ThemeSetting,
+} from '../utils/theme'
 import { useTelemetryConsentNeeded } from '../hooks/useTelemetryConsent'
 import { AVATAR_ICONS, getAvatarIcon } from '../utils/avatarIcons'
 import { parseShellArgs } from '../utils/parseShellArgs'
@@ -1974,11 +1982,22 @@ export default function Settings() {
                 onChange={v => {
                   const next = parseThemeSetting(v)
                   setTheme(next)
-                  if (next === 'system') {
-                    // Which side the OS is on is main's knowledge, not ours.
+                  // Tokens set inline outrank every stylesheet rule — leaving
+                  // 'omarchy' means removing them, not just changing data-theme.
+                  clearOmarchyTokens()
+                  const applySystem = (): void => {
                     void window.api?.invoke('theme:isDark').then((dark: unknown) =>
                       applyTheme(resolveTheme('system', dark === true)),
                     )
+                  }
+                  if (next === 'omarchy') {
+                    void window.api?.invoke('theme:omarchyPalette').then((palette: unknown) => {
+                      if (palette && typeof palette === 'object') applyOmarchyPalette(palette as OmarchyPalette)
+                      else applySystem()
+                    })
+                  } else if (next === 'system') {
+                    // Which side the OS is on is main's knowledge, not ours.
+                    applySystem()
                   } else {
                     applyTheme(next)
                   }
@@ -1988,6 +2007,7 @@ export default function Settings() {
                   { value: 'light', label: t('settings.theme.light') },
                   { value: 'dark', label: t('settings.theme.dark') },
                   { value: 'system', label: t('settings.theme.system') },
+                  { value: 'omarchy', label: t('settings.theme.omarchy') },
                 ]}
               />
             </div>

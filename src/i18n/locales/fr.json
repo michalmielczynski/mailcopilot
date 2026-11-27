@@ -599,7 +599,8 @@
       "label": "Thème",
       "light": "Clair",
       "dark": "Sombre",
-      "system": "Suivre le système"
+      "system": "Suivre le système",
+      "omarchy": "Thème Omarchy"
     },
     "language": {
       "label": "Langue",

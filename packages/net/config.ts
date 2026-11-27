@@ -11,7 +11,7 @@ import { deleteAccountData } from '../db'
 import type { AccountConfig, AccountMeta, FolderRoles, Identity } from './types'
 
 export type Settings = {
-  theme: 'light' | 'dark' | 'system'
+  theme: 'light' | 'dark' | 'system' | 'omarchy'
   /**
    * @deprecated §2.15-ter — ignored at runtime. Cache retention is now split
    * into two layers: the message INDEX (messages row + FTS) is kept forever
@@ -1223,7 +1223,7 @@ export const spellcheckLanguageCodeSchema = z.string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
 
 export const settingsSchema = z.object({
-  theme: z.enum(['light', 'dark', 'system']),
+  theme: z.enum(['light', 'dark', 'system', 'omarchy']),
   /**
    * @deprecated §2.15-ter — ignored at runtime, kept on the schema with
    * default 30 so persisted configs from earlier versions still parse. The
@@ -1290,8 +1290,8 @@ export const settingsSchema = z.object({
    * malformed value on the SAVE path, because `settings:save` validates the
    * incoming payload against the strict `settingsSaveSchema` below first.
    */
-  aiProvider: z.enum(['anthropic-api', 'openai-api', 'gemini-api']).optional().catch(undefined),
-  aiModel: z.string().optional(),
+  aiProvider: z.enum(['anthropic-api', 'openai-api', 'gemini-api']).optional().catch(undefined).default('openai-api'),
+  aiModel: z.string().default('qwen3.8-flash-next-ud-iq4-xs'),
   aiPrivacyConsent: z.boolean().default(false),
   aiPanelOpen: z.boolean().default(false),
   aiPanelWidth: z.number().int().min(280).max(600).default(350),
@@ -1308,7 +1308,7 @@ export const settingsSchema = z.object({
    * goes through the guard too. Today there are exactly two, `settings:save`
    * and the `ai:checkAuth` overrides.
    */
-  aiOpenAiBaseUrl: z.string().trim().optional(),
+  aiOpenAiBaseUrl: z.string().trim().default('http://olares:8083'),
   aiProxyUrl: z.string().trim().optional(),
   aiLocale: z.enum(['auto', 'ru', 'en']).default('auto'),
   aiShowSources: z.boolean().default(true),
@@ -1480,7 +1480,7 @@ export const settingsSchema = z.object({
  *     clear it would be editing the evidence about its own storage.
  */
 export const rendererWritableSettingsSchema = z.object({
-  theme: z.enum(['light', 'dark', 'system']).optional(),
+  theme: z.enum(['light', 'dark', 'system', 'omarchy']).optional(),
   /**
    * @deprecated §2.15-ter — ignored at runtime; accepted on the renderer
    * payload only so older Settings windows mid-upgrade keep saving without
