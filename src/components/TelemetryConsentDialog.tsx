@@ -2,7 +2,6 @@ import { useCallback, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ShieldCheck, ExternalLink } from 'lucide-react'
 import { captureException } from '../sentry'
-import WindowTitlebar from './WindowTitlebar'
 
 /**
  * §2.82 — first-run telemetry consent screen.
@@ -48,12 +47,10 @@ import WindowTitlebar from './WindowTitlebar'
  * read as an answer in either direction. Escape (handled in the hook) is the
  * only keyboard exit and it records a refusal.
  *
- * The screen renders its own titlebar. The main window is frameless
- * (`frame: false`, electron/main.ts) and Root renders this component INSTEAD of
- * `<App/>`, which is where the app's only drag region normally lives — so
- * without the bar the very first window a new user sees cannot be moved with
- * the mouse and shows no way to close it. See WindowTitlebar for the chrome
- * itself; the close semantics are documented on `closeWindow` below.
+ * The app draws no window chrome anywhere (`frame: false`, electron/main.ts,
+ * and no titlebar in any window): the desktop environment owns the decorations,
+ * the drag gesture and the close key. So this screen offers no close button —
+ * Escape and the two buttons below are the only exits it provides.
  */
 
 /** Canonical disclosure page. Same host the rest of the app links to
@@ -131,33 +128,8 @@ export default function TelemetryConsentDialog({ submitting, onDecide, updateChe
     }
   }, [])
 
-  /**
-   * Titlebar close button — closes the window, nothing else.
-   *
-   * Deliberately NOT `onDecide(false)`. Escape and the "don't allow" button
-   * record a refusal; closing the window records nothing, so the question is
-   * asked again on the next start. That difference is the point: walking away
-   * is not an answer (GDPR art. 4(11) — consent, and equally its refusal, is a
-   * statement or clear affirmative action, not the absence of one). The main
-   * window closes through `win:close` the same way App's titlebar does.
-   */
-  const closeWindow = useCallback(() => {
-    try {
-      void window.api?.invoke('win:close')
-        ?.catch((err: unknown) => captureException(err, { source: 'TelemetryConsentDialog.closeWindow' }))
-    } catch (err) {
-      captureException(err, { source: 'TelemetryConsentDialog.closeWindow' })
-    }
-  }, [])
-
   return (
     <>
-    <WindowTitlebar
-      title="MailCopilot"
-      className="child-titlebar-overlay"
-      testId="telemetry-consent-titlebar"
-      onClose={closeWindow}
-    />
     <div className="confirm-overlay consent-overlay" role="presentation" data-testid="telemetry-consent-overlay">
       <div
         className="confirm-dialog link-dialog consent-dialog"

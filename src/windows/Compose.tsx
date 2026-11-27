@@ -20,7 +20,6 @@ import { presentedError } from '../utils/errorPresentation'
 // raw tree stays in the main-process log via `describeErrorForLog`.
 import { decodeErrorPresentation } from '@mailcopilot/core'
 import { resolveFromEmailFromMeta } from '../utils/composeFromEmail'
-import WindowTitlebar from '../components/WindowTitlebar'
 import { useIdentitySelection } from '../hooks/useIdentitySelection'
 import { useIdentityDefaultBcc } from '../hooks/useIdentityDefaultBcc'
 import IdentityPicker from '../components/IdentityPicker'
@@ -1615,8 +1614,6 @@ export default function Compose() {
 
   return (
     <div className="compose-window" onDragOver={onDragOver} onDrop={onDrop}>
-      {/* Custom titlebar for frameless window */}
-      <WindowTitlebar title={t('compose.title')} />
       <div className="compose-form">
         {accounts.length > 1 && (
           <Select

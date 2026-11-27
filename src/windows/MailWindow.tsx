@@ -11,7 +11,6 @@ import {
 import RecipientList from '../components/RecipientList'
 import { CopyableAddressList } from '../components/CopyableAddress'
 import { computeReplyRecipients, prefixSubject, htmlToText, quoteText } from '../utils/mail'
-import WindowTitlebar from '../components/WindowTitlebar'
 import { sanitizeMailHtml, blockUnresolvedCidImages } from '../utils/mail'
 import { rewriteMailHtmlLinks } from '../utils/mailLinks'
 import { useMailLinkClick } from '../hooks/useMailLinkClick'
@@ -102,8 +101,9 @@ export default function MailWindow({ accountId, folder, uid }: { accountId: numb
   // these happens first, and always through `flushPendingUndo`:
   //   * the UNDO_WINDOW_MS timer expires (the window then closes);
   //   * another destructive action starts, or the permanent-delete dialog opens;
-  //   * the titlebar Close button is pressed (commit first, close after);
-  //   * the page is torn down through the DOM unload sequence (`pagehide`);
+  //   * the page is torn down through the DOM unload sequence (`pagehide`) —
+  //     how the window goes away now, since the desktop environment closes it
+  //     and the app draws no close button;
   //   * the component unmounts.
   // Undo cancels it: the timer is cleared and no move is ever issued.
   // `pendingUndoRef` is the source of truth (React state mirrors it for
@@ -659,38 +659,8 @@ export default function MailWindow({ accountId, folder, uid }: { accountId: numb
     iframeRef.current?.contentWindow?.print()
   }, [])
 
-  /**
-   * Titlebar Close: commit the deferred move FIRST, then ask the window to go
-   * away.
-   *
-   * `WindowTitlebar` defaults to a bare `window.close()`, and that default is
-   * what made "Delete → close the window" lose the message in a real run
-   * (e2e `mail-window-close-commits-move.spec.ts`, two attempts, Trash empty).
-   * A renderer-initiated close is NOT the same path as
-   * `BrowserWindow.close()`: Electron documents the DOM unload sequence only
-   * for the latter (electron.d.ts, BrowserWindow 'close': "emitted before the
-   * `beforeunload` and `unload` event of the DOM"), while the renderer-side
-   * form is described as "closes the page, as if the web content had called
-   * `window.close()`" with `beforeunload` skipped unless explicitly requested
-   * (`CloseOpts.waitForBeforeUnload`). Nothing there promises that `pagehide`
-   * runs, and the observed behaviour says it does not.
-   *
-   * So this window no longer DEPENDS on the unload sequence for the one close
-   * the user actually performs: the flush runs while the page is fully alive,
-   * the IPC request is written before anything starts tearing down, and only
-   * then does the close begin. `pagehide` stays as the backstop for teardowns
-   * we do not originate (`win:close` from elsewhere, app quit), and the
-   * `destroy()` sweep of standalone windows remains the known gap that only a
-   * main-side registration can close.
-   */
-  const handleTitlebarClose = useCallback(() => {
-    void flushPendingUndo()
-    window.close()
-  }, [flushPendingUndo])
-
   return (
     <>
-      <WindowTitlebar title={subject || t('mail.actions.openInWindow')} onClose={handleTitlebarClose} />
       <div className="mail-window-root">
         <MailActionsToolbar
           flagged={flagged}

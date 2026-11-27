@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import { TranslatedError, presentedError, presentedTaggedText } from '../utils/errorPresentation'
 import type { AccountConfig, AccountMeta, AutoconfigResult, TlsPin } from '../../packages/net/types'
 import type { OAuthConnectStage, OAuthProgress } from '@mailcopilot/types'
-import WindowTitlebar from '../components/WindowTitlebar'
 import OAuthWaiting from '../components/OAuthWaiting'
 import { recordEvent, providerFromHost } from '../utils/metrics'
 import { captureException } from '../sentry'
@@ -947,8 +946,6 @@ export default function Account({ initialMode = 'new', initialEditId }: { initia
 
   return (
     <>
-    {/* Custom titlebar for frameless window */}
-    <WindowTitlebar title={selected === 'new' ? t('account.title') : t('account.editTitle')} />
     <div className="window-container">
       <h2>{selected === 'new' ? t('account.title') : t('account.editTitle')}</h2>
       <p className="hint">

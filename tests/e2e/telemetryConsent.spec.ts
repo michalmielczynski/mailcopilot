@@ -81,12 +81,11 @@ test.describe('§2.82 telemetry consent — first run', () => {
     await expect(page.getByTestId('inbox-list')).toHaveCount(0)
     expect(ctx.browser.contexts().flatMap(c => c.pages()).filter(p => !p.isClosed())).toHaveLength(1)
 
-    // The main window is frameless (`frame: false`), and Root renders this
-    // screen instead of `<App/>` — which owns the app's only drag region. The
-    // screen therefore carries its own titlebar; without it the first window a
-    // new user ever sees cannot be moved and shows no way to close it.
-    await expect(page.getByTestId('telemetry-consent-titlebar')).toBeVisible()
-    await expect(page.getByTestId('window-titlebar-close')).toBeVisible()
+    // The app draws no window chrome anywhere (`frame: false` plus no titlebar
+    // in any window): the desktop environment owns the decorations, the drag
+    // gesture and the close key. So this first-run screen must not grow one.
+    await expect(page.getByTestId('telemetry-consent-titlebar')).toHaveCount(0)
+    await expect(page.locator('.titlebar, .child-titlebar')).toHaveCount(0)
 
     // AC5 — equal weight, no autofocus, no checkbox in the diagnostics question.
     const allow = page.getByTestId('telemetry-consent-allow')

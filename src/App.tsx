@@ -7,7 +7,7 @@ import type { AccountMeta, AttachmentMeta, ComposeInit, FolderPreference, Folder
 import {
   RefreshCw, Settings, Trash2, Archive, Search,
   Inbox, AlertTriangle, Mail, Clock3, AlarmClock, Bell,
-  Minus, Square, Copy, X, PenSquare, Loader2,
+  X, PenSquare, Loader2,
   Reply, ReplyAll, Forward, MailOpen, MailCheck, Paperclip, ShieldAlert, Star, Pencil,
   Layers, ChevronsRight, ChevronsLeft, ExternalLink, Sparkles, BookOpen, Wifi, WifiOff, CheckCircle2,
   Pin, Printer, Globe, FolderSearch,
@@ -71,7 +71,7 @@ import FolderIcon from './components/FolderIcon'
 import ContextMenu from './components/ContextMenu'
 import SnoozeDropdown from './components/SnoozeDropdown'
 import { useInboxZeroCounter } from './hooks/useInboxZeroCounter'
-import { useMaximized } from './hooks/useMaximized'
+import { parseThemeSetting, resolveTheme, type ThemeSetting } from './utils/theme'
 import { useTooltipDelegation } from './hooks/useTooltipDelegation'
 import { useRefreshFolderCounts } from './hooks/useRefreshFolderCounts'
 import { useKeyedDebounce } from './hooks/useKeyedDebounce'
@@ -250,9 +250,12 @@ export default function App() {
     mailIframeRef.current?.contentWindow?.print()
   }, [])
   const [hotkeysPreset, setHotkeysPreset] = useState<'gmail' | 'outlook'>('gmail')
+  // The RESOLVED palette (what the message iframe paints), kept separate
+  // from the saved setting, which may be 'system'.
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
   )
+  const themeSettingRef = useRef<ThemeSetting>('light')
   const [darkModeEmails, setDarkModeEmails] = useState(true)
   const [alwaysLoadImages, setAlwaysLoadImages] = useState(false)
   const [gravatarInMail, setGravatarInMail] = useState(false)
@@ -358,7 +361,6 @@ export default function App() {
   // Inbox Zero counter
   const { count: inboxZeroCount, increment: inboxZeroIncrement, decrement: inboxZeroDecrement } = useInboxZeroCounter()
 
-  const maximized = useMaximized()
   // uiaudit.14: compact sidebar for narrow viewports (innerHeight < 720px)
   const compactSidebar = useSidebarCompactMode()
 
@@ -911,7 +913,8 @@ export default function App() {
       if (sentryNow && window.api?.installIdHash) {
         setSentryUserId(window.api.installIdHash)
       }
-      setTheme(s.theme === 'dark' ? 'dark' : 'light')
+      themeSettingRef.current = parseThemeSetting(s.theme)
+      setTheme(resolveTheme(themeSettingRef.current))
       setImapIdleEnabled(Boolean(s.imapIdleEnabled ?? true))
       if (typeof s.syncIntervalMinutes === 'number') setSyncIntervalMinutes(s.syncIntervalMinutes)
       if (Array.isArray(s.hiddenUnreadFolders)) setHiddenUnreadFolders(s.hiddenUnreadFolders as string[])
@@ -1084,6 +1087,17 @@ export default function App() {
     theme,
     quotedTextLabel: t('mail.thread.showQuoted'),
   })
+
+  // 'system' palette flip pushed by main (GTK/gsettings, e.g. `omarchy theme
+  // set`): the UI is repainted by Root; only the message iframe lags, so
+  // re-resolve it here rather than waiting for the next settings load.
+  useEffect(() => {
+    const onSystem = (dark: unknown) => {
+      if (themeSettingRef.current === 'system') setTheme(dark === true ? 'dark' : 'light')
+    }
+    window.api?.on('theme:systemChanged', onSystem)
+    return () => { window.api?.off('theme:systemChanged', onSystem) }
+  }, [])
 
   // Handle Ctrl+P shortcut forwarded from main process — trigger iframe print.
   useEffect(() => {
@@ -4161,25 +4175,9 @@ export default function App() {
   return (
     <div className="mailcopilot-root">
       <ResizeEdges />
-      {/* Custom title bar */}
-      <div className="titlebar">
-        <span className="titlebar-title">
-          <img src="icon.svg" alt="" className="titlebar-icon" draggable={false} />
-          MailCopilot
-          {globalUnread > 0 && <span className="titlebar-badge">{globalUnread}</span>}
-        </span>
-        <div className="titlebar-controls">
-          <button className="titlebar-btn" onClick={() => void window.api.invoke('win:minimize')}>
-            <Minus size={14} />
-          </button>
-          <button className="titlebar-btn" onClick={() => void window.api.invoke('win:maximize')}>
-            {maximized ? <Copy size={12} /> : <Square size={12} />}
-          </button>
-          <button className="titlebar-btn titlebar-btn-close" onClick={() => void window.api.invoke('win:close')}>
-            <X size={14} />
-          </button>
-        </div>
-      </div>
+      {/* No title bar: the window is frameless and the desktop environment
+          owns the title, the decorations and the close/minimize/maximize
+          keys, so the app draws none of them. */}
 
       <div ref={tooltipContainerRef} className="mailcopilot-app" style={{ gridTemplateColumns: `${sidebarWidth}px ${listWidth}px 4px minmax(200px, 1fr)${aiPanelOpen ? ` 4px ${aiPanelWidth}px` : ''}` }} onMouseOver={handleTooltipOver} onMouseOut={handleTooltipOut}>
         {/* Sidebar */}

@@ -40,7 +40,7 @@ import {
   useSettingsSaveRefusal,
 } from '../hooks/useSettingsSaveRefusal'
 import { buildAccountSavePayloadPatch, buildAvatarSavePayloadPatch } from '../utils/accountSavePayload'
-import WindowTitlebar from '../components/WindowTitlebar'
+import { applyTheme, parseThemeSetting, resolveTheme, type ThemeSetting } from '../utils/theme'
 import { useTelemetryConsentNeeded } from '../hooks/useTelemetryConsent'
 import { AVATAR_ICONS, getAvatarIcon } from '../utils/avatarIcons'
 import { parseShellArgs } from '../utils/parseShellArgs'
@@ -114,7 +114,7 @@ const TLS_PIN_FINGERPRINT_ONLY_BADGE_STYLE = {
 } as const
 
 type SettingsData = {
-  theme: 'light' | 'dark'
+  theme: ThemeSetting
   /** §2.15-ter — deprecated, kept on the type only for older settings:save replies. Not used by the UI anymore. */
   cacheDays?: number
   bodyRetentionDays?: number
@@ -321,7 +321,7 @@ export default function Settings() {
   const tRef = useRef(t)
   tRef.current = t
   const [tab, setTab] = useState<Tab>('general')
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [theme, setTheme] = useState<ThemeSetting>('light')
   const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE)
   // §2.15-ter: global retention for downloaded message bodies (.eml files).
   // Allowed values: 30/90/180/365 days, or -1 = forever. Default 365 (1y).
@@ -1035,10 +1035,6 @@ export default function Settings() {
     }
   }, [settingsSnapshot, initialSnapshot])
 
-  const hasUnsavedChanges = (initialSnapshot !== ''
-    && !savedRef.current
-    && settingsSnapshot !== initialSnapshot)
-    || (identitiesDirty && !savedRef.current)
 
   // 2.3 wave 4: track the last accountId the effect synced state for, so we
   // can distinguish "user switched account (full reset)" from "accounts list
@@ -1609,15 +1605,6 @@ export default function Settings() {
 
   return (
     <>
-    {/* Custom titlebar for frameless window. Close keeps the unsaved-changes
-        guard, hence the explicit handler. */}
-    <WindowTitlebar
-      title={t('settings.title')}
-      onClose={() => {
-        if (hasUnsavedChanges && !window.confirm(t('settings.unsavedWarning'))) return
-        window.close()
-      }}
-    />
     <div className="settings-layout">
       {/* Vertical tabs */}
       <nav className="settings-tabs">
@@ -1985,15 +1972,22 @@ export default function Settings() {
                 testId="settings-theme"
                 value={theme}
                 onChange={v => {
-                  const next = v as 'light' | 'dark'
+                  const next = parseThemeSetting(v)
                   setTheme(next)
-                  document.documentElement.dataset.theme = next
-                  document.documentElement.style.colorScheme = next
+                  if (next === 'system') {
+                    // Which side the OS is on is main's knowledge, not ours.
+                    void window.api?.invoke('theme:isDark').then((dark: unknown) =>
+                      applyTheme(resolveTheme('system', dark === true)),
+                    )
+                  } else {
+                    applyTheme(next)
+                  }
                 }}
                 ariaLabel={t('settings.theme.label')}
                 options={[
                   { value: 'light', label: t('settings.theme.light') },
                   { value: 'dark', label: t('settings.theme.dark') },
+                  { value: 'system', label: t('settings.theme.system') },
                 ]}
               />
             </div>

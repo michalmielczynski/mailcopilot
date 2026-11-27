@@ -35,7 +35,7 @@ describe('ResizeEdges', () => {
   async function getHandles() {
     const view = render(<ResizeEdges />)
     await waitFor(() => {
-      expect(view.container.querySelectorAll('div')).toHaveLength(5)
+      expect(view.container.querySelectorAll('div')).toHaveLength(8)
     })
     return view.container.querySelectorAll('div')
   }

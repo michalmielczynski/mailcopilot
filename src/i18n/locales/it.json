@@ -598,7 +598,8 @@
     "theme": {
       "label": "Tema",
       "light": "Chiaro",
-      "dark": "Scuro"
+      "dark": "Scuro",
+      "system": "Segui il sistema"
     },
     "language": {
       "label": "Lingua",

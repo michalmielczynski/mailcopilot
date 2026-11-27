@@ -598,7 +598,8 @@
     "theme": {
       "label": "Design",
       "light": "Hell",
-      "dark": "Dunkel"
+      "dark": "Dunkel",
+      "system": "System folgen"
     },
     "language": {
       "label": "Sprache",

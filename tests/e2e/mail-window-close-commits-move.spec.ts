@@ -16,10 +16,11 @@
  * "closes the page, as if the web content had called `window.close()`", with
  * `beforeunload` skipped unless `CloseOpts.waitForBeforeUnload` asks for it.
  * Closing the page with `window.close()` here left the message in INBOX on two
- * consecutive runs, so the window no longer defers its commit to the unload
- * sequence: the titlebar Close button flushes first and closes after. The
- * `pagehide` listener stays as a backstop for teardowns this window does not
- * originate.
+ * consecutive runs. The app draws no close button at all (the desktop
+ * environment closes the window), so the only close this window can be given
+ * is `BrowserWindow.close()` — the documented path that DOES run the unload
+ * sequence — and the `pagehide` listener that commits the deferred move is the
+ * handler under test here, not a backstop behind a button.
  */
 import { test, expect } from '@playwright/test'
 import { launchApp, cleanupApp, clickMailItem, waitForPage, CLOSE_TIMEOUT, EXPECT_TIMEOUT, type AppContext } from './helpers'
@@ -83,18 +84,17 @@ test('mail window: Delete then immediately closing the window still moves the me
     await expect(mailWindow.getByTestId('undo-banner')).toBeVisible({ timeout: EXPECT_TIMEOUT })
 
     // Close the window well within the 3s undo window — no click on Undo, no
-    // wait for the timer — through the button the user actually presses. The
-    // titlebar Close button is the only way out of this frameless window, and
-    // the path matters: the first run of this spec closed the page with a bare
-    // `window.close()` and the message stayed on the server (see the
-    // `handleTitlebarClose` comment in MailWindow.tsx).
+    // wait for the timer. There is no close button to press: the desktop
+    // environment owns that gesture, and the closest thing to it here is
+    // BrowserWindow.close(), which is also the path Electron documents as
+    // running `pagehide` — the handler that commits the deferred move.
     //
     // The rejection is swallowed the way marketing.gallery.spec.ts swallows it
-    // for Compose: the click destroys the page it was performed on, so
-    // Playwright's post-click bookkeeping can lose its target. The assertion
-    // that the close really happened is the poll below, not the click.
-    await mailWindow.getByTestId('window-titlebar-close').click().catch(() => {})
-    // The commit happens inside that click's handler, so this is the number
+    // for Compose: the close destroys the page it was performed on, so
+    // Playwright's post-action bookkeeping can lose its target. The assertion
+    // that the close really happened is the poll below, not the call.
+    await mailWindow.close().catch(() => {})
+    // The commit happens during that close's teardown, so this is the number
     // that decides whether the run means anything: if the Close came later
     // than the undo budget, the 3s timer may have issued the move and the
     // assertions below would hold on an unfixed build too.

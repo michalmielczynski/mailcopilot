@@ -246,12 +246,6 @@ describe('MailWindow — header rendering', () => {
 
   afterEach(() => { cleanup() })
 
-  it('renders the subject in the title bar', async () => {
-    await act(async () => { renderMailWindow() })
-    const titleEl = document.querySelector('.child-titlebar-title')
-    expect(titleEl?.textContent).toBe('Hello, World!')
-  })
-
   it('renders the from address in the viewer header', async () => {
     await act(async () => { renderMailWindow() })
     const fromEl = document.querySelector('.mail-viewer-from')
@@ -906,11 +900,7 @@ describe('MailWindow — loading and error states', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Tests: titlebar controls
-// ---------------------------------------------------------------------------
-
-describe('MailWindow — titlebar controls', () => {
+describe('MailWindow — message fetch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockInvoke.mockImplementation((channel: string) => {
@@ -920,30 +910,6 @@ describe('MailWindow — titlebar controls', () => {
   })
 
   afterEach(() => { cleanup() })
-
-  it('close button calls window.close()', async () => {
-    await act(async () => { renderMailWindow() })
-    const closeBtn = document.querySelector<HTMLButtonElement>('.titlebar-btn-close')
-    expect(closeBtn).toBeInTheDocument()
-    fireEvent.click(closeBtn!)
-    expect(mockWindowClose).toHaveBeenCalledOnce()
-  })
-
-  it('minimize button invokes win:minimize via IPC', async () => {
-    await act(async () => { renderMailWindow() })
-    // Minimize is the first .titlebar-btn in the titlebar
-    const buttons = document.querySelectorAll<HTMLButtonElement>('.titlebar-btn')
-    fireEvent.click(buttons[0]!)
-    expect(mockInvoke).toHaveBeenCalledWith('win:minimize')
-  })
-
-  it('maximize button invokes win:maximize via IPC', async () => {
-    await act(async () => { renderMailWindow() })
-    const buttons = document.querySelectorAll<HTMLButtonElement>('.titlebar-btn')
-    // Maximize is the second titlebar button
-    fireEvent.click(buttons[1]!)
-    expect(mockInvoke).toHaveBeenCalledWith('win:maximize')
-  })
 
   it('fetches message via net:messageDetails IPC on mount with correct args', async () => {
     await act(async () => { renderMailWindow({ accountId: 3, folder: 'Sent', uid: 99 }) })
@@ -2985,16 +2951,17 @@ describe('MailWindow — folder roles: cache first, authoritative source when un
 })
 
 // ---------------------------------------------------------------------------
-// Tests: the titlebar Close button commits the deferred move itself.
+// Tests: the deferred move is committed before the window goes away.
 //
-// The e2e run proved that relying on the unload sequence is not enough for a
-// renderer-initiated close (`mail-window-close-commits-move.spec.ts`: Delete →
-// close → Trash empty, twice). Electron promises the DOM unload sequence for
-// `BrowserWindow.close()`, not for the renderer's own `window.close()`, so the
-// close the user performs commits explicitly, while the page is still alive.
+// The app draws no close button, so the window is closed by the desktop
+// environment, which goes through BrowserWindow.close() and does run the DOM
+// unload sequence — `pagehide` is the handler that commits the move. The e2e
+// run proved a renderer-initiated `window.close()` does NOT promise that
+// (`mail-window-close-commits-move.spec.ts`: Delete → close → Trash empty,
+// twice), so the flush stays idempotent and the backstop is the only path.
 // ---------------------------------------------------------------------------
 
-describe('MailWindow — titlebar Close commits the pending move before closing', () => {
+describe('MailWindow — teardown commits the pending move', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     cleanup()
@@ -3015,68 +2982,60 @@ describe('MailWindow — titlebar Close commits the pending move before closing'
   const moveCalls = () => (mockInvoke.mock.calls as Array<[string, ...unknown[]]>)
     .filter(([ch]) => ch === 'net:move')
 
-  const clickClose = async () => {
-    const closeBtn = document.querySelector<HTMLButtonElement>('[data-testid="window-titlebar-close"]')
-    expect(closeBtn).toBeInTheDocument()
-    await act(async () => { fireEvent.click(closeBtn!) })
+  const closeWindow = async () => {
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
   }
 
-  it('Delete then Close: net:move is issued BEFORE the window is asked to close', async () => {
+  it('Delete then teardown: pagehide issues net:move while the page is alive', async () => {
     await act(async () => { renderMailWindow({ accountId: 1, folder: 'INBOX', uid: 42 }) })
     await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('[data-testid="toolbar-delete"]')!) })
     expect(document.querySelector('[data-testid="undo-banner"]')).toBeInTheDocument()
     expect(moveCalls()).toHaveLength(0)
 
-    await clickClose()
+    await closeWindow()
 
     expect(moveCalls()).toHaveLength(1)
     expect(moveCalls()[0]).toEqual(['net:move', 1, 'INBOX', 'Trash', [42]])
-    expect(mockWindowClose).toHaveBeenCalledOnce()
-    // Ordering is the whole point: the request must be written while the page
-    // is alive, not from inside the teardown.
-    const moveOrder = mockInvoke.mock.invocationCallOrder[
-      (mockInvoke.mock.calls as Array<[string]>).findIndex(([ch]) => ch === 'net:move')
-    ]
-    expect(moveOrder).toBeLessThan(mockWindowClose.mock.invocationCallOrder[0])
+    // The window is closed by the desktop environment, not by the renderer, so
+    // nothing here calls window.close(): the commit is the whole contract.
+    expect(mockWindowClose).not.toHaveBeenCalled()
   })
 
   it('Archive then Close commits to the archive folder', async () => {
     await act(async () => { renderMailWindow({ accountId: 1, folder: 'INBOX', uid: 42 }) })
     await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('[data-testid="toolbar-archive"]')!) })
 
-    await clickClose()
+    await closeWindow()
 
     expect(moveCalls()).toHaveLength(1)
     expect(moveCalls()[0]).toEqual(['net:move', 1, 'INBOX', 'Archive', [42]])
   })
 
-  it('Close then the pagehide backstop still moves the message once', async () => {
+  it('a repeated pagehide still moves the message exactly once', async () => {
     await act(async () => { renderMailWindow({ accountId: 1, folder: 'INBOX', uid: 42 }) })
     await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('[data-testid="toolbar-archive"]')!) })
 
-    await clickClose()
+    await closeWindow()
     await act(async () => { window.dispatchEvent(new Event('pagehide')) })
 
     expect(moveCalls()).toHaveLength(1)
   })
 
-  it('Close with nothing pending issues no move and still closes', async () => {
+  it('teardown with nothing pending issues no move', async () => {
     await act(async () => { renderMailWindow({ accountId: 1, folder: 'INBOX', uid: 42 }) })
 
-    await clickClose()
+    await closeWindow()
 
     expect(moveCalls()).toHaveLength(0)
-    expect(mockWindowClose).toHaveBeenCalledOnce()
   })
 
-  it('Undo then Close leaves the message where it is', async () => {
+  it('Undo then teardown leaves the message where it is', async () => {
     await act(async () => { renderMailWindow({ accountId: 1, folder: 'INBOX', uid: 42 }) })
     await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('[data-testid="toolbar-archive"]')!) })
     await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('[data-testid="undo-banner-btn"]')!) })
 
-    await clickClose()
+    await closeWindow()
 
     expect(moveCalls()).toHaveLength(0)
-    expect(mockWindowClose).toHaveBeenCalledOnce()
   })
 })

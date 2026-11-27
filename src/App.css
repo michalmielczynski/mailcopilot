@@ -3754,11 +3754,9 @@
    markup and one (absent) class — this file must not give either of them a
    size, a colour or an order of its own. */
 .consent-overlay {
-  /* The screen renders its own titlebar, `position: fixed` at the top edge one
-     stacking level above this backdrop (.child-titlebar-overlay, 36px tall).
-     Clearing it here is what keeps a viewport-tall dialog from sliding under
-     the drag region and the close button. */
-  padding: 44px 16px 16px;
+  /* No titlebar above the backdrop: the app draws no window chrome at all, so
+     the dialog only needs the overlay's own gutter. */
+  padding: 16px;
   box-sizing: border-box;
 }
 

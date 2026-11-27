@@ -26,11 +26,6 @@ function ruleBody(selector: string): string {
   return match?.[3] ?? ''
 }
 
-/** Declared `z-index` of a rule, or NaN when the rule declares none. */
-function zIndex(selector: string): number {
-  return Number(/z-index:\s*(\d+)/.exec(ruleBody(selector))?.[1])
-}
-
 // Stable i18n mock — returns the key so assertions do not depend on wording.
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../sentry', () => ({ captureException: vi.fn() }))
@@ -59,10 +54,9 @@ const LOCALES: Array<[string, Record<string, unknown>]> = [
   ['it', itLocale as unknown as Record<string, unknown>],
 ]
 
-// Per-channel implementation rather than a blanket resolved value: the screen
-// now renders a titlebar, whose `useMaximized` fires `win:isMaximized` on mount,
-// so a `…Once` override would be consumed by that call instead of the one the
-// test aims at.
+// Per-channel implementation rather than a blanket resolved value: a
+// `…Once` override would be consumed by whichever channel fires first, not by
+// the one the test aims at.
 beforeEach(() => {
   vi.clearAllMocks()
   mockInvoke.mockImplementation((channel: string) =>
@@ -70,7 +64,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup() })
 
-/** Render and flush the titlebar's mount-time IPC so no state lands outside act(). */
+/** Render and flush mount-time IPC so no state lands outside act(). */
 async function renderDialog(props: {
   submitting?: boolean
   onDecide?: (granted: boolean) => void
@@ -278,62 +272,11 @@ describe('TelemetryConsentDialog — the answers cannot scroll away', () => {
     expect(ruleBody('.consent-dialog .confirm-dialog-actions')).toMatch(/flex:\s*0\s+0\s+auto/)
   })
 
-  it('leaves room for the fixed titlebar above the capped dialog', () => {
-    // .child-titlebar is 36px and fixed above the backdrop; without the overlay
-    // padding a viewport-tall dialog slides under the drag region and the close
-    // button — the only way out of this screen that is not an answer.
-    const titlebarHeight = Number(/height:\s*(\d+)px/.exec(ruleBody('.child-titlebar'))?.[1])
-    const padTop = Number(/padding:\s*(\d+)px/.exec(ruleBody('.consent-overlay'))?.[1])
-    expect(titlebarHeight).toBeGreaterThan(0)
-    expect(padTop).toBeGreaterThanOrEqual(titlebarHeight)
-  })
-})
-
-describe('TelemetryConsentDialog — window chrome', () => {
-  // The main window is frameless and Root renders this screen INSTEAD of
-  // <App/>, which owns the app's only drag region. Without a titlebar here the
-  // first window a new user ever sees cannot be moved and offers no visible way
-  // out — the state this screen shipped in.
-  it('renders a drag region', async () => {
-    await renderDialog()
-    const titlebar = screen.getByTestId('telemetry-consent-titlebar')
-    expect(titlebar).toHaveClass('child-titlebar')
-    // Asserted against the stylesheet, not just the class name: the property has
-    // no effect in jsdom, so a class-only check would survive its removal.
-    expect(ruleBody('.child-titlebar')).toMatch(/-webkit-app-region:\s*drag/)
-  })
-
-  it('keeps the bar above the modal backdrop, which would otherwise swallow it', async () => {
-    await renderDialog()
-    expect(screen.getByTestId('telemetry-consent-titlebar')).toHaveClass('child-titlebar-overlay')
-    // The backdrop is `position: fixed; inset: 0`, so stacking order is the only
-    // thing that keeps the drag region and the close button reachable.
-    expect(zIndex('.child-titlebar-overlay')).toBeGreaterThan(zIndex('.confirm-overlay'))
-  })
-
-  it('closes the window from the titlebar without recording an answer', async () => {
-    const { onDecide } = await renderDialog()
-
-    fireEvent.click(screen.getByTestId('window-titlebar-close'))
-
-    expect(mockInvoke).toHaveBeenCalledWith('win:close')
-    // Walking away is not a decision: no record is written, so the question is
-    // asked again next start (GDPR art. 4(11) — silence is not consent, and it
-    // is not a refusal either). Escape, which DOES record a refusal, is a
-    // separate path in useTelemetryConsent.
-    expect(onDecide).not.toHaveBeenCalled()
-    expect(mockInvoke).not.toHaveBeenCalledWith('telemetry:setConsent', expect.anything())
-  })
-
-  it('survives a rejected win:close without crashing the screen', async () => {
-    mockInvoke.mockImplementation((channel: string) =>
-      channel === 'win:close' ? Promise.reject(new Error('no window')) : Promise.resolve(false))
-    await renderDialog()
-
-    fireEvent.click(screen.getByTestId('window-titlebar-close'))
-    await act(async () => { await Promise.resolve() })
-
-    expect(screen.getByTestId('telemetry-consent-dialog')).toBeInTheDocument()
+  it('keeps a gutter around the capped dialog', () => {
+    // The overlay is `position: fixed; inset: 0`; its padding is the only thing
+    // keeping a viewport-tall dialog off the window edges.
+    const pad = Number(/padding:\s*(\d+)px/.exec(ruleBody('.consent-overlay'))?.[1])
+    expect(pad).toBeGreaterThan(0)
   })
 })
 

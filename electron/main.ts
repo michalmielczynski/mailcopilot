@@ -148,7 +148,7 @@ process.on('unhandledRejection', (reason) => {
   captureException(reason, { source: 'unhandledRejection' })
 })
 
-import { app, BrowserWindow, shell, Menu, dialog, screen, session } from 'electron'
+import { app, BrowserWindow, nativeTheme, shell, Menu, dialog, screen, session } from 'electron'
 import { buildChildWindowOptions, centerOverRect, isStandaloneWindowKind, type ChildWindowKind } from './childWindowOptions'
 import { computeIsE2E, mayRunAlongsideOtherInstances } from './e2eFlag'
 import { imapTestSchema, smtpTestSchema, parseNetTestConfig } from './netTestConfig'
@@ -2096,11 +2096,23 @@ const DARK_BG = '#0b1020'
 const LIGHT_BG = '#ffffff'
 
 function themeBg(): string {
-  return getSettings().theme === 'dark' ? DARK_BG : LIGHT_BG
+  return resolvedThemeIsDark(getSettings().theme) ? DARK_BG : LIGHT_BG
 }
 
 function themeArgs(): string[] {
-  return getSettings().theme === 'dark' ? ['--theme=dark'] : []
+  return resolvedThemeIsDark(getSettings().theme) ? ['--theme=dark'] : []
+}
+
+/**
+ * A 'dark' setting is dark, a 'light' setting is light, and 'system' follows
+ * the OS palette — which on Linux is what GTK/gsettings say, i.e. exactly
+ * what Omarchy writes when the theme changes. Single definition shared by
+ * the argv snapshot at window creation and the live IPC answers, so the two
+ * can never disagree on which side of the line 'system' is on.
+ */
+function resolvedThemeIsDark(theme: unknown): boolean {
+  if (theme === 'system') return nativeTheme.shouldUseDarkColors
+  return theme === 'dark'
 }
 
 /**
@@ -9871,6 +9883,20 @@ handleIpc('win:maximize', (e) => {
 
 handleIpc('win:isMaximized', (e) => {
   return BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false
+})
+
+// 'system' theme: the renderer cannot see the OS palette, main can. This
+// answers "which side is the OS on right now" for windows that resolve a
+// 'system' setting live (Settings live-preview, Root on mount).
+handleIpc('theme:isDark', () => nativeTheme.shouldUseDarkColors)
+
+// And the push half: GTK/gsettings flip (what `omarchy theme set` writes)
+// lands here. Every window gets the new resolution; a window whose saved
+// setting is an explicit 'light'/'dark' ignores it (see Root.tsx).
+nativeTheme.on('updated', () => {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('theme:systemChanged', nativeTheme.shouldUseDarkColors)
+  }
 })
 
 handleIpc('win:close', (e) => {

@@ -11,7 +11,7 @@ import { deleteAccountData } from '../db'
 import type { AccountConfig, AccountMeta, FolderRoles, Identity } from './types'
 
 export type Settings = {
-  theme: 'light' | 'dark'
+  theme: 'light' | 'dark' | 'system'
   /**
    * @deprecated §2.15-ter — ignored at runtime. Cache retention is now split
    * into two layers: the message INDEX (messages row + FTS) is kept forever
@@ -1223,7 +1223,7 @@ export const spellcheckLanguageCodeSchema = z.string()
   .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
 
 export const settingsSchema = z.object({
-  theme: z.enum(['light', 'dark']),
+  theme: z.enum(['light', 'dark', 'system']),
   /**
    * @deprecated §2.15-ter — ignored at runtime, kept on the schema with
    * default 30 so persisted configs from earlier versions still parse. The
@@ -1480,7 +1480,7 @@ export const settingsSchema = z.object({
  *     clear it would be editing the evidence about its own storage.
  */
 export const rendererWritableSettingsSchema = z.object({
-  theme: z.enum(['light', 'dark']).optional(),
+  theme: z.enum(['light', 'dark', 'system']).optional(),
   /**
    * @deprecated §2.15-ter — ignored at runtime; accepted on the renderer
    * payload only so older Settings windows mid-upgrade keep saving without

@@ -8,6 +8,7 @@ import Compose from './windows/Compose'
 import MailWindow from './windows/MailWindow'
 import TelemetryConsentDialog from './components/TelemetryConsentDialog'
 import { useTelemetryConsent, reportConsentTreeError } from './hooks/useTelemetryConsent'
+import { applyTheme, parseThemeSetting, resolveTheme, systemIsDark } from './utils/theme'
 
 /** Inline feedback form for ErrorBoundary fallback.
  * Does not use i18n provider (React tree has crashed), strings are determined by lang. */
@@ -153,11 +154,22 @@ export default function Root() {
   useEffect(() => {
     let cancelled = false
 
+    // Live resolution of a 'system' setting: main pushes the OS palette on
+    // every GTK/gsettings flip; the snapshot covers everything before it.
+    let systemDark = systemIsDark()
+    const onSystemTheme = (dark: unknown) => {
+      systemDark = dark === true
+      void window.api?.invoke('settings:get').then((s: unknown) => {
+        if (!cancelled && s && typeof s === 'object') {
+          const cur = (s as { theme?: unknown }).theme
+          if (parseThemeSetting(cur) === 'system') applyTheme(resolveTheme('system', systemDark))
+        }
+      })
+    }
+
     /** Applies theme and language from a settings object */
     const applySettings = (s: { theme?: unknown; language?: unknown }) => {
-      const theme = s.theme === 'dark' ? 'dark' : 'light'
-      document.documentElement.dataset.theme = theme
-      document.documentElement.style.colorScheme = theme
+      applyTheme(resolveTheme(parseThemeSetting(s.theme), systemDark))
 
       const lang: Language = (
         typeof s.language === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(s.language)
@@ -186,10 +198,12 @@ export default function Root() {
     }
 
     window.api?.on('settings:changed', onSettingsChanged)
+    window.api?.on('theme:systemChanged', onSystemTheme)
     window.addEventListener('focus', fetchAndApply)
     return () => {
       cancelled = true
       window.api?.off('settings:changed', onSettingsChanged)
+      window.api?.off('theme:systemChanged', onSystemTheme)
       window.removeEventListener('focus', fetchAndApply)
     }
   }, [])

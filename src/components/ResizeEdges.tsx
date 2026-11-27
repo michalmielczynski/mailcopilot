@@ -5,8 +5,8 @@ import { useEffect, useRef, useState, useCallback } from 'react'
  * GNOME/Mutter does not provide WM resize handles for undecorated (frame:false)
  * windows on X11, so we emulate them with CSS+IPC.
  *
- * Top edge is intentionally omitted — the titlebar (-webkit-app-region: drag)
- * occupies the top and must remain unobstructed for WM drag & snap-to-edge.
+ * All four edges and all four corners are handled: the app draws no titlebar,
+ * so nothing has to be kept free of the top strip for a WM drag region.
  */
 
 const EDGE_SIZE = 5
@@ -15,12 +15,15 @@ const CORNER_SIZE = 8
 type Dir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
 const EDGES: { dir: Dir; style: React.CSSProperties }[] = [
-  // Bottom edge
+  // Top and bottom edges
+  { dir: 'n', style: { top: 0, left: CORNER_SIZE, right: CORNER_SIZE, height: EDGE_SIZE, cursor: 'n-resize' } },
   { dir: 's', style: { bottom: 0, left: CORNER_SIZE, right: CORNER_SIZE, height: EDGE_SIZE, cursor: 's-resize' } },
-  // Left/right edges — start below titlebar (36px)
-  { dir: 'e', style: { right: 0, top: 36, bottom: CORNER_SIZE, width: EDGE_SIZE, cursor: 'e-resize' } },
-  { dir: 'w', style: { left: 0, top: 36, bottom: CORNER_SIZE, width: EDGE_SIZE, cursor: 'w-resize' } },
-  // Bottom corners only (top corners belong to titlebar drag area)
+  // Left/right edges — full height, corners own their own ends
+  { dir: 'e', style: { right: 0, top: CORNER_SIZE, bottom: CORNER_SIZE, width: EDGE_SIZE, cursor: 'e-resize' } },
+  { dir: 'w', style: { left: 0, top: CORNER_SIZE, bottom: CORNER_SIZE, width: EDGE_SIZE, cursor: 'w-resize' } },
+  // Corners
+  { dir: 'nw', style: { top: 0, left: 0, width: CORNER_SIZE, height: CORNER_SIZE, cursor: 'nw-resize' } },
+  { dir: 'ne', style: { top: 0, right: 0, width: CORNER_SIZE, height: CORNER_SIZE, cursor: 'ne-resize' } },
   { dir: 'sw', style: { bottom: 0, left: 0, width: CORNER_SIZE, height: CORNER_SIZE, cursor: 'sw-resize' } },
   { dir: 'se', style: { bottom: 0, right: 0, width: CORNER_SIZE, height: CORNER_SIZE, cursor: 'se-resize' } },
 ]
